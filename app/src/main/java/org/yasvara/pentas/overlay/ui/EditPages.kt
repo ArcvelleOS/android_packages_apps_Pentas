@@ -61,7 +61,7 @@ import org.yasvara.pentas.ui.kit.label
 fun RecordPage() {
     val o = LocalOverlay.current
     SubPage("Record") {
-        listOf(true to "This game", false to "Full screen").forEachIndexed { i, (game, name) ->
+        listOf(true to "This game + audio", false to "Screen + audio").forEachIndexed { i, (game, name) ->
             ListItem(
                 title = name, shape = Kit.connected(i, 2),
                 leading = { Glyph(if (game) R.drawable.sym_videogame_asset else R.drawable.sym_fullscreen, size = 18.dp) },

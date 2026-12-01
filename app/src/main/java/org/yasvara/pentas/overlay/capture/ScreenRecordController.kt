@@ -22,7 +22,7 @@ import org.yasvara.pentas.session.SidebarMode
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Drives SystemUI's screen recorder; in a game it records only the game's task. */
+/** Drives SystemUI's normal screen recorder with internal audio. */
 @Singleton
 class ScreenRecordController @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -30,7 +30,10 @@ class ScreenRecordController @Inject constructor(
     private val session: ActiveSessionStore,
 ) {
     private val main = Handler(Looper.getMainLooper())
-    private val recorder = ComponentName("com.android.systemui", "com.android.systemui.screenrecord.RecordingService")
+    private val recorder = ComponentName(
+        "com.android.systemui",
+        "com.android.systemui.screenrecord.RecordingService",
+    )
     private var lastToggle = 0L
 
     fun toggle(gameOnly: Boolean = session.mode == SidebarMode.MODE_GAME) {
@@ -41,11 +44,28 @@ class ScreenRecordController @Inject constructor(
             if (state.recording.value) {
                 context.startService(Intent(ACTION_STOP).setComponent(recorder))
             } else {
-                val intent = Intent(ACTION_START).setComponent(recorder)
-                    .putExtra("extra_resultCode", Activity.RESULT_OK)
-                    .putExtra("extra_useAudio", AUDIO_INTERNAL)
-                    .putExtra("extra_showTaps", false)
-                if (gameOnly) gameTask()?.let { intent.putExtra("extra_captureTarget", MediaProjectionCaptureTarget(null, it)) }
+                // Same intent as the normal SystemUI recorder, with internal audio. The
+                // capture target limits video to the game task; audio uses the normal
+                // playback-capture path and is not restricted by that target.
+                val intent = Intent(ACTION_START)
+                    .setComponent(recorder)
+                    .putExtra(EXTRA_RESULT_CODE, Activity.RESULT_OK)
+                    .putExtra(EXTRA_AUDIO_SOURCE, AUDIO_INTERNAL)
+                    .putExtra(EXTRA_SHOW_TAPS, false)
+                    .putExtra(EXTRA_LOW_QUALITY, false)
+                    .putExtra(EXTRA_LONGER_DURATION, false)
+                    .putExtra(EXTRA_HEVC, true)
+
+                val target = if (gameOnly) gameTask() else null
+                val label = when {
+                    !gameOnly -> "full"
+                    target != null -> "game:$target"
+                    else -> "full (game task not found)"
+                }
+                if (target != null) {
+                    intent.putExtra(EXTRA_CAPTURE_TARGET, MediaProjectionCaptureTarget(null, target))
+                }
+                Log.d(TAG, "start recording: audio=$AUDIO_INTERNAL target=$label")
                 context.startForegroundService(intent)
             }
         }.onFailure { Log.w(TAG, "Screen record toggle failed", it) }
@@ -69,13 +89,21 @@ class ScreenRecordController @Inject constructor(
     private fun gameTask(): Int? = runCatching {
         val pkg = session.currentPackage
         ActivityTaskManager.getService().getTasks(10, false, true, -1)
-            .firstOrNull { it.topActivity?.packageName == pkg || it.baseActivity?.packageName == pkg }?.taskId
+            .firstOrNull { it.topActivity?.packageName == pkg || it.baseActivity?.packageName == pkg }
+            ?.taskId
     }.getOrNull()
 
     private companion object {
         const val TAG = "Pentas"
         const val ACTION_START = "com.android.systemui.screenrecord.START"
         const val ACTION_STOP = "com.android.systemui.screenrecord.STOP"
+        const val EXTRA_RESULT_CODE = "extra_resultCode"
+        const val EXTRA_AUDIO_SOURCE = "extra_useAudio"
+        const val EXTRA_SHOW_TAPS = "extra_showTaps"
+        const val EXTRA_CAPTURE_TARGET = "extra_captureTarget"
+        const val EXTRA_LOW_QUALITY = "extra_lowQuality"
+        const val EXTRA_LONGER_DURATION = "extra_longerDuration"
+        const val EXTRA_HEVC = "extra_HEVC"
         const val DEBOUNCE_MS = 1500L
         /** ScreenRecordingAudioSource.INTERNAL */
         const val AUDIO_INTERNAL = 1
